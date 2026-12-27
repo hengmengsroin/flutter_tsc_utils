@@ -5,6 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:image/image.dart' as img;
 
 import 'declarative_generator.dart';
+import 'command_preview.dart';
+import 'render_text.dart';
+import 'raster.dart';
 import 'enums.dart';
 
 class TscPreview extends StatefulWidget {
@@ -45,22 +48,37 @@ class _TscPreviewState extends State<TscPreview> {
   }
 
   void _refreshPreview() {
-    _commandFuture = widget.generator.build();
+    final generator = widget.generator;
+    _commandFuture = generator.buildBytes().then(
+      (bytes) => formatTscCommandPreview(
+        bytes,
+        codec: generator.codec,
+        newLine: generator.newLine,
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final config = widget.generator.config;
 
+    final int widthDots;
+    final int heightDots;
+    try {
+      widthDots = config.widthDots;
+      heightDots = config.heightDots;
+    } on ArgumentError catch (error) {
+      return Text('Invalid label dimensions: ${error.message}');
+    }
     return LayoutBuilder(
       builder: (context, constraints) {
         final availableWidth = constraints.maxWidth.isFinite
             ? constraints.maxWidth
-            : config.printWidth.toDouble();
+            : widthDots.toDouble();
         final metrics = _resolvePreviewMetrics(
           availableWidth: availableWidth,
-          printWidth: config.printWidth.toDouble(),
-          labelLength: config.labelLength.toDouble(),
+          printWidth: widthDots.toDouble(),
+          labelLength: heightDots.toDouble(),
         );
         final compact = availableWidth < 420;
 
@@ -95,6 +113,11 @@ class _TscPreviewState extends State<TscPreview> {
                       ),
                     ),
                   ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Illustrative preview: barcode/QR patterns are not scannable. Validate real printed output.',
+                    style: TextStyle(fontSize: 12),
+                  ),
                   const SizedBox(height: 16),
                   DecoratedBox(
                     decoration: BoxDecoration(
@@ -113,7 +136,7 @@ class _TscPreviewState extends State<TscPreview> {
                               child: SelectableText(
                                 snapshot.hasError
                                     ? 'Preview build failed: ${snapshot.error}'
-                                    : _trimCommandPreview(snapshot.data ?? ''),
+                                    : (snapshot.data ?? ''),
                                 style: const TextStyle(
                                   fontFamily: 'monospace',
                                   color: Color(0xFFD9F99D),
@@ -153,13 +176,13 @@ class _PreviewCanvas extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final config = generator.config;
-    final scaleX = width / config.printWidth;
-    final scaleY = height / config.labelLength;
+    final scaleX = width / config.widthDots;
+    final scaleY = height / config.heightDots;
     final previewContext = _PreviewLayoutContext(
       originX: 0,
       originY: 0,
-      width: config.printWidth.round(),
-      height: config.labelLength.round(),
+      width: config.widthDots,
+      height: config.heightDots,
     );
 
     return DecoratedBox(
@@ -225,7 +248,7 @@ class _PreviewCanvas extends StatelessWidget {
         x: command.x,
         availableWidth: previewContext.width,
         itemWidth: estimatedWidth,
-        alignment: command.alignment,
+        alignment: command.effectiveAlignment,
       );
       final localY = command.y ?? previewContext.cursorY;
       return _PreviewBuildResult(
@@ -397,27 +420,59 @@ class _PreviewCanvas extends StatelessWidget {
     if (command is TscRenderedText) {
       final localX = command.x ?? 0;
       final localY = command.y ?? previewContext.cursorY;
+      final RenderedTscTextLayout layout;
+      try {
+        layout = measureTscRenderedText(command.text, command.options);
+      } on ArgumentError {
+        return const _PreviewBuildResult(widgets: [], height: 0);
+      }
       return _PreviewBuildResult(
         widgets: [
           Positioned(
             left: (previewContext.originX + localX) * scaleX,
             top: (previewContext.originY + localY) * scaleY,
-            child: Text(
-              command.text,
-              style: command.options.style.copyWith(
-                color: Colors.black,
-                fontSize: (command.options.style.fontSize ?? 14) * scaleY,
+            width: layout.pixelWidth * scaleX,
+            height: layout.pixelHeight * scaleY,
+            child: FittedBox(
+              fit: BoxFit.fill,
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: layout.width.toDouble(),
+                height: layout.height.toDouble(),
+                child: ColoredBox(
+                  color: command.options.backgroundColor,
+                  child: Padding(
+                    padding: EdgeInsets.all(command.options.padding),
+                    child: Text(
+                      command.text,
+                      style: command.options.style,
+                      textAlign: command.options.textAlign,
+                      textDirection: command.options.textDirection,
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
         ],
-        height: command.y == null
-            ? ((command.options.style.fontSize ?? 24) * scaleY).ceil() + 8
-            : 0,
+        height: command.y == null ? layout.pixelHeight + 8 : 0,
       );
     }
 
     if (command is TscBarcode) {
+      final readable =
+          command.readable ??
+          (!command.printInterpretationLine
+              ? TscReadable.hidden
+              : command.printInterpretationLineAbove
+              ? TscReadable.left
+              : TscReadable.center);
+      final showReadable = readable != TscReadable.hidden;
+      final readableAlignment = switch (readable.value) {
+        1 => TextAlign.left,
+        3 => TextAlign.right,
+        _ => TextAlign.center,
+      };
       final barcodeWidth = math.max(
         96.0,
         command.data.length * (command.narrow + command.wide) * 3.0,
@@ -438,10 +493,7 @@ class _PreviewCanvas extends StatelessWidget {
               angle: 0,
               child: SizedBox(
                 width: barcodeWidth * scaleX,
-                height:
-                    (command.height +
-                        (command.printInterpretationLine ? 24 : 0)) *
-                    scaleY,
+                height: (command.height + (showReadable ? 28 : 0)) * scaleY,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -450,12 +502,12 @@ class _PreviewCanvas extends StatelessWidget {
                         painter: _BarcodePainter(seed: command.data.hashCode),
                       ),
                     ),
-                    if (command.printInterpretationLine)
+                    if (showReadable)
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
                         child: Text(
                           command.data,
-                          textAlign: TextAlign.center,
+                          textAlign: readableAlignment,
                           style: TextStyle(
                             fontSize: math.max(9, 10 * scaleY),
                             color: Colors.black,
@@ -469,7 +521,7 @@ class _PreviewCanvas extends StatelessWidget {
           ),
         ],
         height: command.y == null
-            ? command.height + (command.printInterpretationLine ? 24 : 0) + 8
+            ? command.height + (showReadable ? 28 : 0) + 8
             : 0,
       );
     }
@@ -502,7 +554,16 @@ class _PreviewCanvas extends StatelessWidget {
     }
 
     if (command is TscBitmap) {
-      final bytes = Uint8List.fromList(img.encodePng(command.image));
+      final Uint8List bytes;
+      try {
+        bytes = Uint8List.fromList(
+          img.encodePng(
+            previewTscRaster(command.image, threshold: command.threshold),
+          ),
+        );
+      } on ArgumentError {
+        return const _PreviewBuildResult(); // Command error is shown in the byte preview.
+      }
       final localX = command.x ?? 0;
       final localY = command.y ?? previewContext.cursorY;
       return _PreviewBuildResult(
@@ -1336,20 +1397,4 @@ class _GridPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-String _trimCommandPreview(String preview) {
-  return preview
-      .split('\r\n')
-      .where((line) => line.isNotEmpty)
-      .map((line) {
-        if (line.startsWith('BITMAP ')) {
-          final firstComma = line.indexOf(',');
-          return firstComma == -1
-              ? 'BITMAP <binary bitmap bytes>'
-              : '${line.substring(0, firstComma + 1)}<binary bitmap bytes>';
-        }
-        return line;
-      })
-      .join('\n');
 }

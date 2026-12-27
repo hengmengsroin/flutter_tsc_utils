@@ -1,8 +1,6 @@
 import 'dart:convert';
-import 'dart:ui' as ui;
 import 'dart:typed_data';
 
-import 'package:flutter/painting.dart';
 import 'package:image/image.dart' as img;
 
 import 'commands.dart';
@@ -12,6 +10,8 @@ import 'label_size.dart';
 import 'layout.dart';
 import 'options.dart';
 import 'rendered_text_options.dart';
+import 'render_text.dart';
+import 'raster.dart';
 import 'text_style.dart';
 
 /// Backward-compatible alias for [TscGenerator].
@@ -115,7 +115,16 @@ class TscGenerator {
   TscGenerator shift(int x) => rawCommand('SHIFT $x');
 
   /// Selects code page.
-  TscGenerator codePage(String value) => rawCommand('CODEPAGE $value');
+  TscGenerator codePage(String value) {
+    if (value.isEmpty || RegExp(r'[^A-Za-z0-9_-]').hasMatch(value)) {
+      throw ArgumentError.value(
+        value,
+        'value',
+        'Must be a single TSPL code page token',
+      );
+    }
+    return rawCommand('CODEPAGE $value');
+  }
 
   /// Clears image buffer on printer.
   TscGenerator cls() => rawCommand('CLS');
@@ -177,6 +186,7 @@ class TscGenerator {
     TscMemory memory = TscMemory.dram,
   }) {
     _validateDataFilename(filename);
+    validateRawBytes(data);
     final headerParts = <String>[
       if (memory != TscMemory.dram) memory.value,
       quoteTsc(filename),
@@ -203,11 +213,16 @@ class TscGenerator {
   /// Deletes a file from printer memory.
   TscGenerator kill(String filename, {TscMemory? memory}) {
     _validateDataFilename(filename);
-    final args = <String>[if (memory != null) memory.value, quoteTsc(filename)];
+    final args = <String>[
+      if (memory != null && memory != TscMemory.dram) memory.value,
+      quoteTsc(filename),
+    ];
     return rawCommand('KILL ${args.join(',')}');
   }
 
-  /// Moves or renames a file in printer memory.
+  /// Legacy vendor-specific MOVE syntax; not the standard TSC command.
+  /// For documented DRAM-to-flash transfer of all downloaded files, call
+  /// [moveDownloadedFilesToFlash] explicitly instead.
   TscGenerator move(
     String sourceFilename,
     String targetFilename, {
@@ -224,6 +239,10 @@ class TscGenerator {
         : '${toMemory.value},${quoteTsc(targetFilename)}';
     return rawCommand('MOVE $source,$target');
   }
+
+  /// Moves all downloaded files from DRAM to flash on compatible TSC printers.
+  /// This is a persistent-memory operation: only use when intended.
+  TscGenerator moveDownloadedFilesToFlash() => rawCommand('MOVE');
 
   /// Runs a BASIC program on the printer.
   TscGenerator run(String filename) {
@@ -280,7 +299,7 @@ class TscGenerator {
       '${style.rotation.value}',
       '${style.xMultiplier}',
       '${style.yMultiplier}',
-      if (style.alignment != null) '${style.alignment!.value}',
+      if (style.alignment != null) '${style.alignment!.wireValue}',
       quoteTsc(value),
     ];
     return rawCommand('TEXT ${arguments.join(',')}');
@@ -318,7 +337,7 @@ class TscGenerator {
 
     if (space != null || alignment != TscBlockAlignment.left || fit) {
       arguments.add('${space ?? 0}');
-      arguments.add(alignment.value);
+      arguments.add(alignment.wireValue.toString());
       arguments.add(fit ? '1' : '0');
     }
 
@@ -379,7 +398,7 @@ class TscGenerator {
       '${rotation.value}',
       '$narrow',
       '$wide',
-      if (alignment != null) '${alignment.value}',
+      if (alignment != null) '${alignment.wireValue}',
       quoteTsc(content),
     ];
     return rawCommand('BARCODE ${arguments.join(',')}');
@@ -523,18 +542,26 @@ class TscGenerator {
   }
 
   /// Draws a raster image via `BITMAP`.
+  /// [invert] complements each payload byte, including padding bits, for
+  /// explicitly calibrated printers. The historical default is unchanged.
   TscGenerator bitmap(
     int x,
     int y,
     img.Image image, {
     TscBitmapMode mode = TscBitmapMode.overwrite,
     int threshold = 127,
+    bool invert = false,
   }) {
     requireRange(threshold, 0, 255, 'threshold');
-    final raster = _rasterize(image, threshold: threshold);
+    final raster = rasterizeTsc(image, threshold: threshold);
     _commands.addEncodedText(
       'BITMAP $x,$y,${raster.widthBytes},${raster.height},${mode.value},',
     );
+    if (invert) {
+      for (var i = 0; i < raster.bytes.length; i++) {
+        raster.bytes[i] ^= 0xFF;
+      }
+    }
     _commands.addRawBytes(raster.bytes);
     _commands.addEncodedText(newLine);
     return this;
@@ -550,6 +577,7 @@ class TscGenerator {
     int threshold = 127,
     int backgroundColor = 0xFFFFFFFF,
     bool allowUpscale = true,
+    bool invert = false,
   }) {
     final fitted = TscImageHelper.fitInto(
       image,
@@ -566,6 +594,7 @@ class TscGenerator {
       fitted.image,
       mode: mode,
       threshold: threshold,
+      invert: invert,
     );
   }
 
@@ -576,13 +605,14 @@ class TscGenerator {
     String value, {
     required TscRenderedTextOptions options,
   }) async {
-    final rendered = await _renderFlutterText(value, options: options);
+    final rendered = await renderTscText(value, options: options);
     return bitmap(
       x,
       y,
       rendered,
       mode: options.mode,
       threshold: options.threshold,
+      invert: options.invert,
     );
   }
 
@@ -671,113 +701,4 @@ class TscGenerator {
   String _withUnit(num value, TscUnit unit) {
     return '${formatTscNumber(value)}${unit.suffix}';
   }
-
-  Future<img.Image> _renderFlutterText(
-    String value, {
-    required TscRenderedTextOptions options,
-  }) async {
-    if (value.isEmpty) {
-      throw ArgumentError.value(value, 'value', 'Must not be empty');
-    }
-
-    requirePositive(options.pixelRatio, 'options.pixelRatio');
-    requireNonNegative(options.padding, 'options.padding');
-    requireRange(options.threshold, 0, 255, 'options.threshold');
-
-    final textPainter = TextPainter(
-      text: TextSpan(text: value, style: options.style),
-      textAlign: options.textAlign,
-      textDirection: options.textDirection,
-    );
-
-    textPainter.layout(maxWidth: options.maxWidth ?? double.infinity);
-
-    final contentWidth = textPainter.width.ceil();
-    final contentHeight = textPainter.height.ceil();
-    final padding = options.padding.ceil();
-    final imageWidth = (contentWidth + padding * 2).clamp(1, 65535);
-    final imageHeight = (contentHeight + padding * 2).clamp(1, 65535);
-
-    final recorder = ui.PictureRecorder();
-    final canvas = Canvas(recorder);
-    canvas.scale(options.pixelRatio);
-    final backgroundPaint = Paint()..color = options.backgroundColor;
-    canvas.drawRect(
-      Rect.fromLTWH(0, 0, imageWidth.toDouble(), imageHeight.toDouble()),
-      backgroundPaint,
-    );
-    textPainter.paint(canvas, Offset(options.padding, options.padding));
-
-    final picture = recorder.endRecording();
-    final rendered = await picture.toImage(
-      (imageWidth * options.pixelRatio).ceil(),
-      (imageHeight * options.pixelRatio).ceil(),
-    );
-    final byteData = await rendered.toByteData(
-      format: ui.ImageByteFormat.rawRgba,
-    );
-    if (byteData == null) {
-      throw StateError('Failed to convert rendered text to bytes.');
-    }
-
-    final bytes = byteData.buffer.asUint8List();
-    return img.Image.fromBytes(
-      width: rendered.width,
-      height: rendered.height,
-      bytes: bytes.buffer,
-      numChannels: 4,
-      order: img.ChannelOrder.rgba,
-    );
-  }
-
-  _RasterizedBitmap _rasterize(img.Image source, {required int threshold}) {
-    final grayscaleImage = img.grayscale(_flattenOnWhite(source));
-    final widthBytes = (grayscaleImage.width + 7) ~/ 8;
-    final paddedWidth = widthBytes * 8;
-    final bytes = Uint8List(widthBytes * grayscaleImage.height);
-
-    for (var y = 0; y < grayscaleImage.height; y++) {
-      for (var x = 0; x < paddedWidth; x++) {
-        final isBlack = x < grayscaleImage.width
-            ? grayscaleImage.getPixel(x, y).r <= threshold
-            : false;
-        if (isBlack) {
-          final byteIndex = y * widthBytes + (x ~/ 8);
-          final bitIndex = 7 - (x % 8);
-          bytes[byteIndex] |= 1 << bitIndex;
-        }
-      }
-    }
-
-    return _RasterizedBitmap(
-      widthBytes: widthBytes,
-      height: grayscaleImage.height,
-      bytes: bytes,
-    );
-  }
-
-  /// Transparent pixels are stored as black RGB. Blend them onto white first
-  /// so a logo background does not print as a solid black block.
-  img.Image _flattenOnWhite(img.Image source) {
-    if (source.numChannels < 4) {
-      return img.Image.from(source);
-    }
-
-    final canvas = img.Image(width: source.width, height: source.height);
-    img.fill(canvas, color: img.ColorRgb8(255, 255, 255));
-    img.compositeImage(canvas, source);
-    return canvas;
-  }
-}
-
-class _RasterizedBitmap {
-  const _RasterizedBitmap({
-    required this.widthBytes,
-    required this.height,
-    required this.bytes,
-  });
-
-  final int widthBytes;
-  final int height;
-  final Uint8List bytes;
 }

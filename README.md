@@ -355,3 +355,37 @@ generator.bitmapFitted(
 - Layout commands like `SIZE` and `GAP` accept units, while object placement uses printer dots.
 - `khmerText()` depends on a Khmer-capable Flutter font such as `NotoSansKhmer`.
 - If you need a command that is not wrapped yet, use `rawCommand()` or `rawBytes()`.
+
+
+### Calibrated physical labels and binary payloads
+
+```dart
+final label = TscLabelGenerator(
+  config: const TscLabelConfiguration(
+    printWidth: 80,
+    labelLength: 140,
+    unit: TscUnit.mm,
+    dotsPerMillimeter: 8, // typical 203 dpi; use 12 for typical 300 dpi
+  ),
+  commands: const [TscText(x: 20, y: 20, text: 'Delivery')],
+);
+final bytes = await label.buildBytes(); // send bytes, not a decoded string
+```
+
+SIZE/GAP units are physical; drawing positions and declarative layout are printer dots.
+Dot-based configurations are unchanged. Firmware/media tolerances require a physical calibration;
+the preview is approximate for device-resident fonts, barcodes, rotation and printer-specific settings.
+Binary `BITMAP` output uses the historical polarity by default. For a printer explicitly calibrated
+to need the opposite polarity, pass `invert: true` to `bitmap`, `bitmapFitted`, `TscBitmap`
+or `TscRenderedTextOptions`. This complements entire payload bytes, including stride padding.
+Do not enable it globally without checking the target printer. `buildBytes()` is authoritative;
+`build()` decodes using the selected codec and cannot represent arbitrary binary under UTF-8.
+The command preview shows binary lengths, not executable commands hidden inside bitmap bytes.
+Rendered text supports up to 16 million pixels to avoid unsafe allocations; invalid inputs throw
+before appending commands. `rawCommand` remains an explicit escape hatch for trusted firmware commands.
+
+### TSPL protocol corrections (0.3.0)
+
+The [TSC TSPL/TSPL2 Programming Manual](https://fs.tscprinters.com/system/files/31-0000001-00_tspl_tspl2_programming_3_0.pdf) specifies TEXT/BARCODE center=2, right=3 (default left=0), and BLOCK alignment uses numeric tokens, not words. The fluent syntax now emits those values. Existing enum `value` fields remain unchanged for callers, while `wireValue` exposes corrected TSPL encoding; QR justification retains J1/J2/J3. BLOCK justified alignment throws instead of producing an unsupported command. Barcode human-readable values 1/2/3 refer to left/center/right, not above/below/both; use the new aliases. The legacy names still encode the same bytes. Explicit DRAM KILL omits the optional memory token. Standard `moveDownloadedFilesToFlash()` emits bare MOVE, a persistent-memory operation; legacy filename MOVE syntax remains available only for vendor-specific firmware and is not claimed to be standard. Do not automatically move printer memory or run diagnostic commands.
+
+The command catalog reviewed includes media, size/spacing, speed/darkness, reference/shift, code page, feed/home, sound/cut, file/program operations, SET options, text/block, drawing/erase/reverse, barcode/QR/PDF417/Data Matrix, stored BMP, raster/fitted/rendered text, print and status queries. Syntax and ranges are firmware-dependent; the library does not claim every printer supports every optional feature. The virtual label canvas is illustrative (barcode/QR patterns are not scannable) and is not a hardware certification.

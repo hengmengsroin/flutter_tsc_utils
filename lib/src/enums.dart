@@ -91,8 +91,15 @@ enum TscTextAlignment {
 
   const TscTextAlignment(this.value);
 
-  /// Integer value encoded in TSPL command arguments.
+  /// Legacy ordinal (kept for callers and QR anchor compatibility).
   final int value;
+
+  /// TSPL TEXT/BARCODE alignment: default left=0, center=2, right=3.
+  int get wireValue => switch (this) {
+    TscTextAlignment.left => 0,
+    TscTextAlignment.center => 2,
+    TscTextAlignment.right => 3,
+  };
 }
 
 /// Alignment mode used by multiline block text.
@@ -104,8 +111,18 @@ enum TscBlockAlignment {
 
   const TscBlockAlignment(this.value);
 
-  /// Command token expected by the printer for this alignment.
+  /// Legacy display token. BLOCK uses numeric [wireValue] on the wire.
   final String value;
+
+  /// TSPL BLOCK align supports left, center and right only.
+  int get wireValue => switch (this) {
+    TscBlockAlignment.left => 0,
+    TscBlockAlignment.center => 2,
+    TscBlockAlignment.right => 3,
+    TscBlockAlignment.justified => throw UnsupportedError(
+      'TSPL BLOCK does not support justified alignment.',
+    ),
+  };
 }
 
 /// Built-in and external fonts accepted by TSC printers.
@@ -128,12 +145,23 @@ enum TscFont {
   final String value;
 }
 
-/// Human-readable text placement for barcode labels.
+/// Human-readable text alignment beneath barcode labels.
 enum TscReadable {
   hidden(0),
+
+  /// Legacy name: wire value 1 means human-readable text aligned left.
   above(1),
+
+  /// Legacy name: wire value 2 means human-readable text centered.
   below(2),
+
+  /// Legacy name: wire value 3 means human-readable text aligned right.
   both(3);
+
+  /// Protocol-correct aliases retain the original enum identity.
+  static const left = above;
+  static const center = below;
+  static const right = both;
 
   const TscReadable(this.value);
 

@@ -1,3 +1,14 @@
+## 0.3.0
+
+- Correct TSPL TEXT/BARCODE center/right wire values and BLOCK numeric alignment according to the TSC programming manual. Preserve legacy enum values as display/QR ordinals, reject unsupported justified BLOCK alignment, add correct readable-text aliases and explicit standard MOVE-to-flash. Fix explicit DRAM KILL framing. Native alignment output changes intentionally; calibrate on the target printer before upgrading.
+
+- Fix declarative physical sizes: millimeter and inch labels now use calibrated printer dots for layout and preview, with configurable `dotsPerMillimeter` (default 8). Dot-based labels retain their dimensions.
+- Fix rendered text overlap in column layouts: advance by the actual raster height, including wrapping, padding and pixel ratio. Release native painting resources and reject unreasonable raster allocations before creating them.
+- Normalize higher bit-depth images and grayscale-plus-alpha onto 8-bit luminance and use the same threshold in the bitmap preview.
+- Add opt-in `invert` to bitmap, fitted bitmap and rendered text commands for explicitly calibrated printers; retain existing byte polarity by default.
+- Make virtual command preview byte-framed for BITMAP and DOWNLOAD payloads, including embedded line endings, without decoding binary as UTF-8 or displaying it as commands.
+- Reject non-finite dimensions and invalid raw byte values, malformed code-page tokens and unsafe quoted command-control characters before appending a command.
+
 ## 0.2.7
 
 - Corrected UPC-E and checksummed MSI barcode tokens to the TSPL names `UPCE`, `UPCE+2`, `UPCE+5`, and `MSIC`.

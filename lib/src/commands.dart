@@ -16,6 +16,7 @@ class TscCommandBuffer {
   }
 
   void addRawBytes(List<int> bytes) {
+    validateRawBytes(bytes);
     _buffer.add(bytes);
   }
 
@@ -29,6 +30,13 @@ class TscCommandBuffer {
 String quoteTsc(String value) => '"${escapeTsc(value)}"';
 
 String escapeTsc(String value) {
+  if (value.codeUnits.any((unit) => unit == 0 || unit == 27 || unit == 127)) {
+    throw ArgumentError.value(
+      value,
+      'value',
+      'Unexpected control character in quoted TSPL value',
+    );
+  }
   return value
       .replaceAll(r'\', r'\\')
       .replaceAll('"', r'\"')
@@ -55,13 +63,25 @@ void requireRange(int value, int min, int max, String name) {
 }
 
 void requirePositive(num value, String name) {
-  if (value <= 0) {
+  if (!value.isFinite || value <= 0) {
     throw ArgumentError.value(value, name, 'Must be greater than 0');
   }
 }
 
 void requireNonNegative(num value, String name) {
-  if (value < 0) {
+  if (!value.isFinite || value < 0) {
     throw ArgumentError.value(value, name, 'Must be 0 or greater');
+  }
+}
+
+/// Reject invalid bytes instead of silently truncating them to eight bits.
+void validateRawBytes(List<int> bytes) {
+  // Uint8List already guarantees this invariant.
+  if (bytes is Uint8List) return;
+  for (var index = 0; index < bytes.length; index++) {
+    final byte = bytes[index];
+    if (byte < 0 || byte > 255) {
+      throw RangeError.range(byte, 0, 255, 'bytes[$index]');
+    }
   }
 }

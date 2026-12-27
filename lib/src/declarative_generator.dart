@@ -10,6 +10,8 @@ import 'generator.dart';
 import 'label_size.dart';
 import 'options.dart';
 import 'rendered_text_options.dart';
+import 'render_text.dart';
+import 'commands.dart';
 import 'text_style.dart';
 
 /// High-level builder that composes a label from declarative commands.
@@ -34,7 +36,8 @@ class TscLabelGenerator {
   /// Text encoding used for generated command output.
   final Encoding codec;
 
-  /// Builds the TSPL output as a string.
+  /// Builds the TSPL output as a string using [codec].
+  /// For binary commands, use [buildBytes] (a non-Latin-1 codec may not decode raster bytes).
   Future<String> build() async {
     final bytes = await buildBytes();
     return codec.decode(bytes);
@@ -42,7 +45,11 @@ class TscLabelGenerator {
 
   /// Builds the TSPL output as raw bytes.
   Future<Uint8List> buildBytes() async {
-    final generator = TscGenerator(newLine: newLine, codec: codec);
+    final generator = TscGenerator(
+      newLine: newLine,
+      codec: codec,
+      bitmapInverted: config.bitmapInverted,
+    );
     config.apply(generator);
     final context = TscBuildContext.root(config);
 
@@ -62,6 +69,8 @@ class TscLabelConfiguration {
     required this.printWidth,
     required this.labelLength,
     this.unit = TscUnit.dot,
+    this.dotsPerMillimeter = 8,
+    this.bitmapInverted = false,
     this.gap = 0,
     this.gapOffset = 0,
     this.media = TscMedia.gap,
@@ -93,6 +102,35 @@ class TscLabelConfiguration {
 
   /// Measurement unit used for size and gap.
   final TscUnit unit;
+
+  /// Physical printhead density used when [unit] is millimeters or inches.
+  /// 8 dots/mm fits common 203-dpi printers; set 12 for 300-dpi printers.
+  /// Drawing coordinates and layout dimensions remain in dots.
+  final double dotsPerMillimeter;
+
+  /// Calibrated default bitmap polarity. Individual raster commands may override.
+  final bool bitmapInverted;
+
+  int get widthDots => _toDots(printWidth, 'printWidth');
+  int get heightDots => _toDots(labelLength, 'labelLength');
+
+  int _toDots(num value, String name) {
+    requirePositive(value, name);
+    requirePositive(dotsPerMillimeter, 'dotsPerMillimeter');
+    final result = switch (unit) {
+      TscUnit.dot => value,
+      TscUnit.mm => value * dotsPerMillimeter,
+      TscUnit.inch => value * 25.4 * dotsPerMillimeter,
+    };
+    if (!result.isFinite || result.round() <= 0) {
+      throw ArgumentError.value(
+        value,
+        name,
+        'Must represent at least one finite printer dot',
+      );
+    }
+    return result.round();
+  }
 
   /// Gap height between labels.
   final num gap;
@@ -259,8 +297,8 @@ class TscBuildContext {
     return TscBuildContext(
       originX: 0,
       originY: 0,
-      width: config.printWidth.round(),
-      height: config.labelLength.round(),
+      width: config.widthDots,
+      height: config.heightDots,
     );
   }
 
@@ -358,6 +396,16 @@ class TscText extends TscLabelCommand {
   /// When [x] is omitted, the anchor is the matching edge of the layout width.
   final TscAlignment? alignment;
 
+  /// The explicit declarative alignment overrides the embedded style.
+  TscAlignment? get effectiveAlignment =>
+      alignment ??
+      switch (style.alignment) {
+        TscTextAlignment.left => TscAlignment.left,
+        TscTextAlignment.center => TscAlignment.center,
+        TscTextAlignment.right => TscAlignment.right,
+        null => null,
+      };
+
   @override
   FutureOr<TscLayoutResult> applyWithContext(
     TscGenerator generator,
@@ -368,11 +416,11 @@ class TscText extends TscLabelCommand {
     final resolvedStyle = style.copyWith(
       xMultiplier: _fontSizeToMultiplier(effectiveFontWidth),
       yMultiplier: _fontSizeToMultiplier(effectiveFontHeight),
-      alignment: _toTextAlignment(alignment) ?? style.alignment,
+      alignment: _toTextAlignment(effectiveAlignment),
     );
 
     final drawX =
-        context.originX + _resolveAnchorX(context.width, x, alignment);
+        context.originX + _resolveAnchorX(context.width, x, effectiveAlignment);
     final drawY = context.originY + (y ?? context.cursorY);
 
     generator.text(drawX, drawY, text, style: resolvedStyle);
@@ -403,6 +451,8 @@ class TscBarcode extends TscLabelCommand {
   final TscBarcodeType type;
   final int height;
   final bool printInterpretationLine;
+
+  /// Legacy name: selects the left-aligned interpretation line (wire 1).
   final bool printInterpretationLineAbove;
   final TscReadable? readable;
   final TscRotation rotation;
@@ -420,6 +470,7 @@ class TscBarcode extends TscLabelCommand {
     final drawX =
         context.originX + _resolveAnchorX(context.width, x, alignment);
     final drawY = context.originY + (y ?? context.cursorY);
+    final effectiveReadable = readable ?? _defaultReadable();
 
     generator.barcode(
       drawX,
@@ -427,7 +478,7 @@ class TscBarcode extends TscLabelCommand {
       data,
       type: type,
       height: height,
-      readable: readable ?? _defaultReadable(),
+      readable: effectiveReadable,
       rotation: rotation,
       narrow: narrow,
       wide: wide,
@@ -435,7 +486,9 @@ class TscBarcode extends TscLabelCommand {
     );
 
     return TscLayoutResult(
-      height: y == null ? height + (printInterpretationLine ? 28 : 0) + 8 : 0,
+      height: y == null
+          ? height + (effectiveReadable != TscReadable.hidden ? 28 : 0) + 8
+          : 0,
     );
   }
 
@@ -502,6 +555,7 @@ class TscBitmap extends TscLabelCommand {
     required this.image,
     this.mode = TscBitmapMode.overwrite,
     this.threshold = 127,
+    this.invert,
   });
 
   final int? x;
@@ -509,6 +563,7 @@ class TscBitmap extends TscLabelCommand {
   final img.Image image;
   final TscBitmapMode mode;
   final int threshold;
+  final bool? invert;
 
   @override
   FutureOr<TscLayoutResult> applyWithContext(
@@ -521,6 +576,7 @@ class TscBitmap extends TscLabelCommand {
       image,
       mode: mode,
       threshold: threshold,
+      invert: invert,
     );
     return TscLayoutResult(height: y == null ? image.height + 8 : 0);
   }
@@ -545,14 +601,16 @@ class TscRenderedText extends TscLabelCommand {
     TscGenerator generator,
     TscBuildContext context,
   ) async {
-    await generator.khmerText(
+    final raster = await renderTscText(text, options: options);
+    generator.bitmap(
       context.originX + (x ?? 0),
       context.originY + (y ?? context.cursorY),
-      text,
-      options: options,
+      raster,
+      mode: options.mode,
+      threshold: options.threshold,
+      invert: options.invert,
     );
-    final height = ((options.style.fontSize ?? 24) * options.pixelRatio).ceil();
-    return TscLayoutResult(height: y == null ? height + 8 : 0);
+    return TscLayoutResult(height: y == null ? raster.height + 8 : 0);
   }
 }
 

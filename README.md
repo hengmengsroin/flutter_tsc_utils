@@ -355,3 +355,113 @@ generator.bitmapFitted(
 - Layout commands like `SIZE` and `GAP` accept units, while object placement uses printer dots.
 - `khmerText()` depends on a Khmer-capable Flutter font such as `NotoSansKhmer`.
 - If you need a command that is not wrapped yet, use `rawCommand()` or `rawBytes()`.
+
+
+### Calibrated physical labels and binary payloads
+
+```dart
+final label = TscLabelGenerator(
+  config: const TscLabelConfiguration(
+    printWidth: 80,
+    labelLength: 140,
+    unit: TscUnit.mm,
+    dotsPerMillimeter: 8, // typical 203 dpi; use 12 for typical 300 dpi
+  ),
+  commands: const [TscText(x: 20, y: 20, text: 'Delivery')],
+);
+final bytes = await label.buildBytes(); // send bytes, not a decoded string
+```
+
+SIZE/GAP units are physical; drawing positions and declarative layout are printer dots.
+Dot-based configurations are unchanged. Firmware/media tolerances require a physical calibration;
+the preview is approximate for device-resident fonts, barcodes, rotation and printer-specific settings.
+Binary `BITMAP` output uses the historical polarity by default. For a printer explicitly calibrated
+to need the opposite polarity, pass `invert: true` to `bitmap`, `bitmapFitted`, `TscBitmap`
+or `TscRenderedTextOptions`. This complements entire payload bytes, including stride padding.
+Do not enable it globally without checking the target printer. `buildBytes()` is authoritative;
+`build()` decodes using the selected codec and cannot represent arbitrary binary under UTF-8.
+The command preview shows binary lengths, not executable commands hidden inside bitmap bytes.
+Rendered text supports up to 16 million pixels to avoid unsafe allocations; invalid inputs throw
+before appending commands. `rawCommand` remains an explicit escape hatch for trusted firmware commands.
+
+### TSPL protocol corrections (0.3.0)
+
+The [TSC TSPL/TSPL2 Programming Manual](https://fs.tscprinters.com/system/files/31-0000001-00_tspl_tspl2_programming_3_0.pdf) specifies TEXT/BARCODE center=2, right=3 (default left=0), and BLOCK alignment uses numeric tokens, not words. The fluent syntax now emits those values. Existing enum `value` fields remain unchanged for callers, while `wireValue` exposes corrected TSPL encoding; QR justification retains J1/J2/J3. BLOCK justified alignment throws instead of producing an unsupported command. Barcode human-readable values 1/2/3 refer to left/center/right, not above/below/both; use the new aliases. The legacy names still encode the same bytes. Explicit DRAM KILL omits the optional memory token. Standard `moveDownloadedFilesToFlash()` emits bare MOVE, a persistent-memory operation; legacy filename MOVE syntax remains available only for vendor-specific firmware and is not claimed to be standard. Do not automatically move printer memory or run diagnostic commands.
+
+The command catalog reviewed includes media, size/spacing, speed/darkness, reference/shift, code page, feed/home, sound/cut, file/program operations, SET options, text/block, drawing/erase/reverse, barcode/QR/PDF417/Data Matrix, stored BMP, raster/fitted/rendered text, print and status queries. Syntax and ranges are firmware-dependent; the library does not claim every printer supports every optional feature. The virtual label canvas is illustrative (barcode/QR patterns are not scannable) and is not a hardware certification.
+
+
+### Byte-derived virtual printer (recommended for new preview-before-print flows)
+
+```dart
+final profile = TscPrinterProfile.standard203(widthMm: 80, heightMm: 140);
+final generator = profile.generator()
+  ..barcode(24, 80, 'ORDER-TEST', height: 80)
+  ..qrCode(24, 200, 'ORDER-TEST')
+  ..print();
+final result = TscVirtualPrinter.inspect(
+  generator.build(),
+  profile: profile,
+  assumedBytesPerSecond: 4096, // estimate only, not measured throughput
+);
+// Widget: TscVirtualPreview(result: result, canvasKey: previewKey)
+// Keep this exact result mounted when exporting:
+final png = await TscPreviewExport.png(result, previewKey);
+final pdf = await TscPreviewExport.pdf(result, png);
+// result.bytes is an immutable copy of the original TSPL job.
+```
+
+No printer connection, upload or physical printing occurs. Use one complete
+SIZE-to-PRINT buffer. The software encodes real supported ASCII barcode/QR
+patterns (including quiet zones) through Portakal; a native printer may choose
+different symbol optimization or font metrics. The byte-level adapter corrects
+BAR top-left geometry and basic horizontal symbol anchors; firmware-native text
+is explicitly approximate. Unsupported visual commands (e.g. PDF417, Data
+Matrix, BLOCK), unknown commands, invalid framing, clipping and unsupported
+state changes are diagnosed rather than advertised as accurate. Stateful
+inverse/OR/XOR, nonzero reference/shift/direction, executable/download streams,
+multiple jobs, escaped symbol/native text strings, manual QR mode, rotated anchors and non-ASCII native barcode payloads cannot be approved for
+export in this release. Use the raster path or calibrated physical tests for
+unsupported cases. Native text code pages/font behavior, printer transport,
+media calibration, cut/feed behavior and scan acceptance must be verified on
+real devices; virtual preview is never physical acceptance.
+
+The profile also supplies media sensing, speed, density and explicit bitmap
+polarity to both fluent and declarative label generation. Existing generators
+without a profile preserve their default behavior; per-bitmap inversion
+overrides the calibrated default. No cut or persistent memory command is sent
+automatically. The result's immutable bytes prevent edits from silently changing
+a previously reviewed job. Callers must still avoid printing after preflight
+errors and confirm on hardware; `canExport` is software visualization status,
+not authorization to print. PNG export uses an exact-dot mounted label boundary;
+PDF is a raster preview with physical page geometry based on calibrated dots/mm.
+File saving is the host application's responsibility.
+
+Run the **Print Lab** web example:
+
+```sh
+cd example
+flutter pub get
+flutter run -d chrome
+```
+
+The example requires Dart 3.12+ / Flutter 3.44+ for its file-saving plugin; the
+library's existing Dart 3.11.1 range remains unchanged; Flutter minimum aligns with Portakal at 3.27. Lab examples include
+synthetic invoice, delivery, prescription, product and asymmetric calibration
+labels, 203/300 DPI, gap/black mark/continuous stock, polarity, diagnostics and
+PNG/PDF file export. The legacy Khmer-rendered text example remains accessible.
+Never treat example prescription content as medical instructions or a real order.
+
+
+Reproduce the independent symbol check (optional Linux system ZBar library and
+Python Pillow, no Flutter runtime dependency):
+
+```sh
+flutter test test/virtual_printer_test.dart --dart-define=TSC_TEST_ARTIFACTS=/tmp/tsc-preview
+python tool/verify_virtual_symbols.py /tmp/tsc-preview/tsc-virtual-codes.png
+pdfinfo /tmp/tsc-preview/tsc-virtual-codes.pdf
+```
+
+The fixture is the actual PNG capture of the byte-derived preview, not an
+independently re-encoded symbol. The expected payloads are QR-TEST-2026 and
+CODE-128-A; the 640 × 480 dot fixture has a calibrated 80 × 60 mm PDF page.

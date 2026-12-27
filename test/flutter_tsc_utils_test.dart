@@ -180,7 +180,7 @@ void main() {
     expect(output, contains('BAR 10,100,180,8'));
     expect(
       output,
-      contains('BLOCK 20,120,160,40,"3",0,1,1,0,CENTER,0,"Hello block"'),
+      contains('BLOCK 20,120,160,40,"3",0,1,1,0,2,0,"Hello block"'),
     );
     expect(output, contains('REVERSE 10,170,40,20'));
     expect(output, contains('ERASE 60,170,30,20'));
@@ -406,7 +406,7 @@ void main() {
     expect(output, contains('TEXT 0,40,"3",0,1,1,"Bill To"'));
     expect(output, contains('TEXT 0,82,"3",0,1,1,"Doe John"'));
     expect(output, contains('TEXT 40,300,"3",0,1,1,"Subtotal"'));
-    expect(output, contains('TEXT 360,300,"3",0,1,1,2,"\$136.00"'));
+    expect(output, contains('TEXT 360,300,"3",0,1,1,3,"\$136.00"'));
     expect(output, contains('BAR 40,360,320,2'));
     expect(output, contains('TEXT 40,372,"3",0,1,1,"Total"'));
   });
@@ -427,10 +427,10 @@ void main() {
 
       final output = await generator.build();
 
-      expect(output, contains('TEXT 200,10,"3",0,1,1,2,"End"'));
-      expect(output, contains('TEXT 100,40,"3",0,1,1,1,"Mid"'));
-      expect(output, contains('TEXT 80,70,"3",0,1,1,2,"Anchor"'));
-      expect(output, contains('BARCODE 100,90,"128",100,2,0,2,2,1,"123"'));
+      expect(output, contains('TEXT 200,10,"3",0,1,1,3,"End"'));
+      expect(output, contains('TEXT 100,40,"3",0,1,1,2,"Mid"'));
+      expect(output, contains('TEXT 80,70,"3",0,1,1,3,"Anchor"'));
+      expect(output, contains('BARCODE 100,90,"128",100,2,0,2,2,2,"123"'));
       expect(output, contains('QRCODE 200,120,L,4,A,0,J3,"hi"'));
     },
   );
@@ -679,7 +679,7 @@ void main() {
       'SET TEAR OFF\r\n'
       'SET CUTTER BATCH\r\n'
       'SET PARTIAL_CUTTER 2\r\n'
-      'BLOCK 10,20,200,80,"4",0,2,3,4,CENTER,1,"Wrapped content"\r\n'
+      'BLOCK 10,20,200,80,"4",0,2,3,4,2,1,"Wrapped content"\r\n'
       'REVERSE 5,6,30,40\r\n'
       'ERASE 7,8,10,20\r\n'
       'PDF417 50,60,300,160,0,P0,E4,M1,W4,H12,R20,C8,T1,"PDF payload"\r\n'
@@ -700,8 +700,8 @@ void main() {
 
     expect(
       generator.preview(),
-      'TEXT 10,12,"3",0,1,1,1,"Aligned"\r\n'
-      'BARCODE 50,60,"128",100,2,0,2,2,2,"42"\r\n',
+      'TEXT 10,12,"3",0,1,1,2,"Aligned"\r\n'
+      'BARCODE 50,60,"128",100,2,0,2,2,3,"42"\r\n',
     );
   });
 

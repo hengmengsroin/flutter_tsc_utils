@@ -308,7 +308,7 @@ A brand-new package still needs its first version published with `flutter pub pu
 
 ## Example App
 
-A Flutter example app is included in [example/lib/main.dart](/Users/hengmengsroin/Documents/projects/flutter-plugins/flutter_tsc_utils/example/lib/main.dart). It provides:
+A Flutter example app is included in [example/lib/main.dart](example/lib/main.dart). It provides:
 
 - A declarative `TscLabelGenerator` demo
 - A live `TscPreview` widget

@@ -71,10 +71,11 @@ class _PrintLabPageState extends State<PrintLabPage> {
         fileExtension: pdf ? 'pdf' : 'png',
         mimeType: pdf ? MimeType.pdf : MimeType.png,
       );
-      if (mounted)
+      if (mounted) {
         setState(() {
           _status = 'Exported ${bytes.length} bytes. $path';
         });
+      }
     } catch (e) {
       if (mounted) setState(() => _status = 'Export failed: $e');
     } finally {

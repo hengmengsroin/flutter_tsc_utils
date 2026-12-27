@@ -271,8 +271,9 @@ class TscVirtualPrinter {
           'PDF417',
           'DMATRIX',
           'PUTBMP',
-        }.contains(c.cmd))
+        }.contains(c.cmd)) {
           visualStarted = true;
+        }
         final stateUnsupported =
             (c.cmd == 'DIRECTION' &&
                 ((c.direction ?? 0) != 0 || (c.mirror ?? 0) != 0)) ||
@@ -418,8 +419,9 @@ class TscVirtualPrinter {
           command: 'QRCODE',
         );
       }
-      if (issues.any((i) => i.severity == TscPreflightSeverity.error))
+      if (issues.any((i) => i.severity == TscPreflightSeverity.error)) {
         return result(null);
+      }
 
       final core = pk.previewFromBytes(
         bytes,
@@ -433,8 +435,9 @@ class TscVirtualPrinter {
               'REFERENCE',
               'SHIFT',
               'CLS',
-            }.contains(d.command))
+            }.contains(d.command)) {
           continue; // checked safe no-op states above
+        }
         final severity =
             const {
               'malformed',
@@ -650,8 +653,9 @@ class TscVirtualPrinter {
               // Only skip a frame if the symbol is entirely inside its stroke.
               final inset = rect.deflate(math.max(1, later.thickness));
               if (inset.contains(bounds.topLeft) &&
-                  inset.contains(bounds.bottomRight))
+                  inset.contains(bounds.bottomRight)) {
                 continue;
+              }
             }
             final overlap = _bounds(later);
             if (overlap != null && bounds.overlaps(overlap)) {
@@ -783,10 +787,8 @@ bool _validCanonicalVisualLine(String line) {
   const integer = r'[+-]?\d+';
   const separator = r'\s*,\s*';
   const quoted = r'"[^"]*"';
-  bool matches(String rest) => RegExp(
-    '^$token' + r'\s+' + rest + r'$',
-    caseSensitive: false,
-  ).hasMatch(trimmed);
+  bool matches(String rest) =>
+      RegExp('^$token\\s+$rest\$', caseSensitive: false).hasMatch(trimmed);
   String numbers(int count) => List.filled(count, integer).join(separator);
   switch (token) {
     case 'BAR':

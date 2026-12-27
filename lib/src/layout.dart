@@ -119,6 +119,6 @@ class TscLabelLayout extends TscSection {
   TscLabelLayout({
     required int width,
     required int height,
-    TscPadding padding = TscPadding.zero,
-  }) : super(TscRect(0, 0, width, height), padding: padding);
+    super.padding = TscPadding.zero,
+  }) : super(TscRect(0, 0, width, height));
 }

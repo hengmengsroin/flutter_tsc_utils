@@ -12,7 +12,7 @@ class TscRenderedTextOptions {
     this.pixelRatio = 3,
     this.threshold = 180,
     this.mode = TscBitmapMode.overwrite,
-    this.invert = false,
+    this.invert,
     this.backgroundColor = const Color(0xFFFFFFFF),
   });
 
@@ -26,6 +26,6 @@ class TscRenderedTextOptions {
   final TscBitmapMode mode;
 
   /// Complements raster payload bytes for printers with reversed polarity.
-  final bool invert;
+  final bool? invert;
   final Color backgroundColor;
 }

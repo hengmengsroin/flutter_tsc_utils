@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_tsc_utils/flutter_tsc_utils.dart';
+import 'print_lab.dart';
 
 void main() {
   runApp(const TscExampleApp());
@@ -19,7 +20,7 @@ class TscExampleApp extends StatelessWidget {
         ),
         useMaterial3: true,
       ),
-      home: const ExampleHomePage(),
+      home: PrintLabPage(legacyBuilder: (_) => const ExampleHomePage()),
     );
   }
 }

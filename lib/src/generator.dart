@@ -20,14 +20,20 @@ typedef Generator = TscGenerator;
 /// Fluent builder for TSPL/TSPL2 printer commands.
 class TscGenerator {
   /// Creates a generator with configurable line ending and text codec.
-  TscGenerator({this.newLine = '\r\n', this.codec = latin1})
-    : _commands = TscCommandBuffer(codec: codec, newLine: newLine);
+  TscGenerator({
+    this.newLine = '\r\n',
+    this.codec = latin1,
+    this.bitmapInverted = false,
+  }) : _commands = TscCommandBuffer(codec: codec, newLine: newLine);
 
   /// New-line sequence appended to each text command.
   final String newLine;
 
   /// Text encoding used when serializing command strings.
   final Encoding codec;
+
+  /// Default bitmap polarity for an explicitly calibrated printer.
+  final bool bitmapInverted;
   final TscCommandBuffer _commands;
 
   /// Clears all queued commands.
@@ -550,14 +556,14 @@ class TscGenerator {
     img.Image image, {
     TscBitmapMode mode = TscBitmapMode.overwrite,
     int threshold = 127,
-    bool invert = false,
+    bool? invert,
   }) {
     requireRange(threshold, 0, 255, 'threshold');
     final raster = rasterizeTsc(image, threshold: threshold);
     _commands.addEncodedText(
       'BITMAP $x,$y,${raster.widthBytes},${raster.height},${mode.value},',
     );
-    if (invert) {
+    if (invert ?? bitmapInverted) {
       for (var i = 0; i < raster.bytes.length; i++) {
         raster.bytes[i] ^= 0xFF;
       }
@@ -577,7 +583,7 @@ class TscGenerator {
     int threshold = 127,
     int backgroundColor = 0xFFFFFFFF,
     bool allowUpscale = true,
-    bool invert = false,
+    bool? invert,
   }) {
     final fitted = TscImageHelper.fitInto(
       image,

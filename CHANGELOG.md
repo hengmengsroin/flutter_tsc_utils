@@ -1,5 +1,8 @@
 ## 0.3.0
 
+- Add a byte-derived virtual print preview and calibrated 203/300 DPI or custom head profiles, using Portakal 1.4.0 for bounded TSPL framing and real supported barcode/QR rendering. Structured preflight reports clipping, quiet-zone risks, unsupported/invalid commands, actual bytes and estimated transfer time.
+- Add exact-dot PNG and calibrated physical-size PDF preview export, and a standalone Print Lab example with synthetic invoice, delivery, prescription, product and calibration templates. Legacy declarative preview remains available.
+
 - Correct TSPL TEXT/BARCODE center/right wire values and BLOCK numeric alignment according to the TSC programming manual. Preserve legacy enum values as display/QR ordinals, reject unsupported justified BLOCK alignment, add correct readable-text aliases and explicit standard MOVE-to-flash. Fix explicit DRAM KILL framing. Native alignment output changes intentionally; calibrate on the target printer before upgrading.
 
 - Fix declarative physical sizes: millimeter and inch labels now use calibrated printer dots for layout and preview, with configurable `dotsPerMillimeter` (default 8). Dot-based labels retain their dimensions.

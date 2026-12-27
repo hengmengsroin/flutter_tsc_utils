@@ -45,7 +45,11 @@ class TscLabelGenerator {
 
   /// Builds the TSPL output as raw bytes.
   Future<Uint8List> buildBytes() async {
-    final generator = TscGenerator(newLine: newLine, codec: codec);
+    final generator = TscGenerator(
+      newLine: newLine,
+      codec: codec,
+      bitmapInverted: config.bitmapInverted,
+    );
     config.apply(generator);
     final context = TscBuildContext.root(config);
 
@@ -66,6 +70,7 @@ class TscLabelConfiguration {
     required this.labelLength,
     this.unit = TscUnit.dot,
     this.dotsPerMillimeter = 8,
+    this.bitmapInverted = false,
     this.gap = 0,
     this.gapOffset = 0,
     this.media = TscMedia.gap,
@@ -102,6 +107,9 @@ class TscLabelConfiguration {
   /// 8 dots/mm fits common 203-dpi printers; set 12 for 300-dpi printers.
   /// Drawing coordinates and layout dimensions remain in dots.
   final double dotsPerMillimeter;
+
+  /// Calibrated default bitmap polarity. Individual raster commands may override.
+  final bool bitmapInverted;
 
   int get widthDots => _toDots(printWidth, 'printWidth');
   int get heightDots => _toDots(labelLength, 'labelLength');
@@ -547,7 +555,7 @@ class TscBitmap extends TscLabelCommand {
     required this.image,
     this.mode = TscBitmapMode.overwrite,
     this.threshold = 127,
-    this.invert = false,
+    this.invert,
   });
 
   final int? x;
@@ -555,7 +563,7 @@ class TscBitmap extends TscLabelCommand {
   final img.Image image;
   final TscBitmapMode mode;
   final int threshold;
-  final bool invert;
+  final bool? invert;
 
   @override
   FutureOr<TscLayoutResult> applyWithContext(

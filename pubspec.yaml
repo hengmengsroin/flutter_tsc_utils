@@ -14,12 +14,15 @@ topics:
 
 environment:
   sdk: ^3.11.1
-  flutter: ">=3.22.0"
+  flutter: ">=3.27.0"
 
 dependencies:
   flutter:
     sdk: flutter
   image: ^4.5.4
+  portakal_core: ^1.4.0
+  portakal_flutter: ^1.4.0
+  pdf: ^3.11.3
 
 dev_dependencies:
   flutter_test:

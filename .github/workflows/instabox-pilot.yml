@@ -1,0 +1,82 @@
+name: CI runner comparison (isolated pilot)
+on:
+  push:
+    branches: [experiment/instabox-ci-pilot]
+permissions:
+  contents: read
+concurrency:
+  group: instabox-ci-pilot
+  cancel-in-progress: true
+jobs:
+  github:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Runner environment
+        run: |
+          cat /etc/os-release
+          nproc
+          free -h
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc
+        with:
+          flutter-version: '3.50.4'
+          channel: stable
+          cache: false
+      - name: Record SDK version
+        run: flutter --version
+      - name: Install dependencies
+        run: flutter pub get
+      - name: Install example dependencies
+        working-directory: example
+        run: flutter pub get
+      - name: Analyze package
+        run: dart analyze
+      - name: Analyze example
+        working-directory: example
+        run: dart analyze
+      - name: Run tests
+        run: flutter test
+      - name: Require a clean package tree
+        run: git diff --exit-code -- . ':(exclude)example/pubspec.lock'
+      - name: Validate publish (dry run only)
+        run: flutter pub publish --dry-run
+  instabox:
+    # Start only after the owner connects the provider to this public repo.
+    if: contains(github.event.head_commit.message, '[run-instabox]')
+    runs-on: instabox-medium
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Runner environment
+        run: |
+          cat /etc/os-release
+          nproc
+          free -h
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc
+        with:
+          flutter-version: '3.50.4'
+          channel: stable
+          cache: false
+      - name: Record SDK version
+        run: flutter --version
+      - name: Install dependencies
+        run: flutter pub get
+      - name: Install example dependencies
+        working-directory: example
+        run: flutter pub get
+      - name: Analyze package
+        run: dart analyze
+      - name: Analyze example
+        working-directory: example
+        run: dart analyze
+      - name: Run tests
+        run: flutter test
+      - name: Require a clean package tree
+        run: git diff --exit-code -- . ':(exclude)example/pubspec.lock'
+      - name: Validate publish (dry run only)
+        run: flutter pub publish --dry-run
